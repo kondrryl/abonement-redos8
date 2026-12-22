@@ -1,0 +1,13 @@
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO abonement;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC, abonement;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, abonement;
+GRANT SELECT, INSERT ON account,reader,edition,copy,hold,loan,web_session,audit_event TO abonement;
+GRANT UPDATE (password_hash,role,enabled,must_change) ON account TO abonement;
+GRANT UPDATE (valid_to) ON reader TO abonement;
+GRANT UPDATE (title,authors,year,isbn) ON edition TO abonement;
+GRANT UPDATE (retired,act_no) ON copy TO abonement;
+GRANT UPDATE (closed_at,reason) ON hold TO abonement;
+GRANT UPDATE (returned_at,returned_by) ON loan TO abonement;
+GRANT UPDATE (revoked_at) ON web_session TO abonement;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO abonement;

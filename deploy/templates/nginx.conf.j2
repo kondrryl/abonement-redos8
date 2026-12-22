@@ -1,0 +1,69 @@
+user nginx;
+worker_processes auto;
+error_log /var/log/nginx/error.log crit;
+pid /var/run/nginx.pid;
+events { worker_connections 1024; }
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    server_tokens off;
+    log_format minimal '$time_iso8601 $server_name $request_method $uri $status $upstream_http_x_request_id';
+    access_log /var/log/nginx/access.log minimal;
+    client_max_body_size 32k;
+    client_body_timeout 12s;
+    client_header_timeout 12s;
+    keepalive_timeout 20s;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+    limit_req_status 429;
+    limit_conn_status 429;
+    limit_conn_zone $binary_remote_addr zone=readers:10m;
+    limit_conn_zone $binary_remote_addr zone=workers:10m;
+    limit_req_zone $binary_remote_addr zone=readerlogin:10m rate=10r/m;
+    limit_req_zone $binary_remote_addr zone=stafflogin:10m rate=30r/m;
+    limit_req_zone $binary_remote_addr zone=readerops:10m rate=15r/s;
+    limit_req_zone $binary_remote_addr zone=staffops:10m rate=40r/s;
+    server {
+        listen 443 ssl default_server;
+        ssl_reject_handshake on;
+        return 421;
+    }
+{% for internal in [false, true] %}
+    server {
+        listen 443 ssl;
+        server_name {{ staff_dns if internal else public_dns }};
+        ssl_certificate /etc/nginx/abonement/web.crt;
+        ssl_certificate_key /etc/nginx/abonement/web.key;
+        if ($ssl_server_name != $host) { return 421; }
+        add_header Strict-Transport-Security "max-age=86400" always;
+{% if internal %}
+        ssl_client_certificate /etc/nginx/abonement/ca.crt;
+        ssl_verify_client optional;
+        ssl_verify_depth 1;
+        allow {{ web_ip }}/32;
+        allow {{ staff_cidr }};
+        deny all;
+        limit_conn workers 32;
+{% else %}
+        limit_conn readers 12;
+{% endif %}
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Gateway-Key "{{ keys.gateway }}";
+        proxy_set_header X-Cert-Verify {% if internal %}$ssl_client_verify{% else %}""{% endif %};
+        proxy_set_header X-Cert-Subject {% if internal %}$ssl_client_s_dn{% else %}""{% endif %};
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
+        proxy_read_timeout 30s;
+        location = /sessions {
+            limit_req zone={{ 'stafflogin' if internal else 'readerlogin' }} burst=5 nodelay;
+            proxy_pass http://127.0.0.1:8000;
+        }
+        location / {
+            limit_req zone={{ 'staffops' if internal else 'readerops' }} burst=24 nodelay;
+            proxy_pass http://127.0.0.1:8000;
+        }
+    }
+{% endfor %}
+}

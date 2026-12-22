@@ -1,0 +1,8 @@
+# Локальные системные службы
+local all postgres peer
+local abonement_tests abtest peer
+local all all reject
+# Прикладная роль допускается только с веб-узла по TLS
+hostssl abonement abonement {{ web_ip }}/32 scram-sha-256
+host all all 0.0.0.0/0 reject
+host all all ::/0 reject

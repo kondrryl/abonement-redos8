@@ -1,0 +1,18 @@
+---
+- name: Прочитать идентификатор ОС независимо от распознавания дистрибутива Ansible
+  ansible.builtin.shell: . /etc/os-release && printf '%s %s' "$ID" "$VERSION_ID"
+  changed_when: false
+  register: release
+- ansible.builtin.command: getenforce
+  register: enforcement
+  changed_when: false
+- name: Проверить обе выделенные ВМ
+  ansible.builtin.assert:
+    that:
+      - release.stdout.startswith('redos 8.')
+      - ansible_facts.architecture == 'x86_64'
+      - ansible_facts.python.version.major == 3 and ansible_facts.python.version.minor >= 11
+      - enforcement.stdout == 'Enforcing'
+      - inventory_hostname in ansible_facts.all_ipv4_addresses
+      - groups.web | length == 1 and groups.db | length == 1
+      - web_ip != db_ip

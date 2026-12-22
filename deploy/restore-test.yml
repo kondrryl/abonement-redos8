@@ -1,0 +1,31 @@
+---
+- name: Проверка восстановления в изолированную временную БД на сервере базы
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Создать контрольный архив
+      ansible.builtin.command: runuser -u postgres -- /usr/bin/python3 /usr/local/bin/abonement-backup portable
+      register: portable
+    - name: Проверить номера книг, выдачи, открытые брони и отсутствие сеансов
+      ansible.builtin.command:
+        argv:
+          - runuser
+          - -u
+          - postgres
+          - --
+          - /usr/bin/python3
+          - /usr/local/bin/abonement-restore
+          - "{{ (portable.stdout | from_json).archive }}"
+          - --check-live
+      register: comparison
+    - name: Результат сравнения и время проверки
+      ansible.builtin.debug:
+        msg: "{{ comparison.stdout | from_json }}"
+    - name: Сохранить результат на управляющем узле
+      ansible.builtin.copy:
+        content: "{{ comparison.stdout }}\n"
+        dest: "{{ private_dir }}/restore-result.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false

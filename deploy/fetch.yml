@@ -1,0 +1,20 @@
+---
+- name: Передать новую зашифрованную логическую копию на управляющий узел
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Сделать переносимую копию без сеансов
+      ansible.builtin.command: runuser -u postgres -- /usr/bin/python3 /usr/local/bin/abonement-backup portable
+      register: portable
+    - name: Проверить путь
+      ansible.builtin.assert:
+        that:
+          - (portable.stdout | from_json).archive is match('^/var/lib/pgsql/portable/abonement-[0-9a-f-]+[.]dump[.]gpg$')
+          - (portable.stdout | from_json).bytes > 0
+    - name: Скопировать файл с проверкой контрольной суммы
+      ansible.builtin.fetch:
+        src: "{{ (portable.stdout | from_json).archive }}"
+        dest: "{{ playbook_dir }}/../archives/"
+        flat: true
+        validate_checksum: true

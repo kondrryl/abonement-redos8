@@ -1,0 +1,118 @@
+---
+- ansible.builtin.import_playbook: precheck.yml
+- name: Подготовка выделенных ВМ
+  hosts: web:db
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Установить системные утилиты из репозиториев РЕД ОС
+      ansible.builtin.command: dnf -y install firewalld chrony policycoreutils python3-pip gnupg2 ca-certificates openssl curl
+      environment:
+        LC_ALL: C
+      register: packages
+      changed_when: "'Nothing to do' not in packages.stdout"
+    - name: Определить привязку зоны до запуска экрана
+      ansible.builtin.command: nmcli -g GENERAL.CONNECTION device show {{ ansible_facts.default_ipv4.interface }}
+      register: profile
+      changed_when: false
+    - ansible.builtin.command:
+        argv: [nmcli, -g, connection.zone, connection, show, "{{ profile.stdout | trim }}"]
+      register: bound
+      changed_when: false
+    - ansible.builtin.command: systemctl is-active firewalld
+      register: fw
+      failed_when: fw.rc not in [0, 3]
+      changed_when: false
+    - name: Проверить зону и разрешение SSH до активации firewalld
+      when: fw.rc == 3
+      block:
+        - ansible.builtin.command: firewall-offline-cmd --get-default-zone
+          register: initial_zone
+          changed_when: false
+        - ansible.builtin.assert:
+            that: (bound.stdout | trim or initial_zone.stdout | trim) == firewall_zone
+            fail_msg: Укажите активную зону NetworkManager или зону firewalld по умолчанию в inventory.ini.
+        - ansible.builtin.command: firewall-offline-cmd --zone={{ firewall_zone }} --query-service=ssh
+          changed_when: false
+        - ansible.builtin.command: sshd -T
+          register: sshconfig
+          changed_when: false
+        - ansible.builtin.assert:
+            that: "'port 22' in sshconfig.stdout_lines"
+    - name: Проверить постоянную зону при уже активном экране
+      when: fw.rc == 0
+      ansible.builtin.command: firewall-cmd --permanent --zone={{ firewall_zone }} --query-service=ssh
+      changed_when: false
+    - name: Запустить межсетевой экран и синхронизацию часов
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: [firewalld, chronyd]
+    - name: Проверить зону основного сетевого интерфейса
+      ansible.builtin.command: "firewall-cmd --get-zone-of-interface={{ ansible_facts.default_ipv4.interface }}"
+      changed_when: false
+      register: zone
+      failed_when: false
+    - name: Определить зону по умолчанию для интерфейса без явной привязки
+      ansible.builtin.command: firewall-cmd --get-default-zone
+      changed_when: false
+      register: fallback_zone
+    - name: Сверить зону с инвентарём
+      ansible.builtin.assert:
+        that:
+          - (zone.stdout | trim if zone.rc == 0 and zone.stdout | trim not in ['', 'no zone'] else fallback_zone.stdout | trim) == firewall_zone
+        fail_msg: Проверьте firewall-cmd --get-active-zones и параметр firewall_zone
+    - name: Каталог настроек
+      ansible.builtin.file:
+        path: /etc/abonement
+        state: directory
+        mode: "0755"
+    - name: Открытый сертификат учебного центра
+      ansible.builtin.copy:
+        src: private/ca.crt
+        dest: /etc/abonement/ca.crt
+        mode: "0644"
+
+- name: PostgreSQL и резервирование
+  hosts: db
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/db.yml
+    - ansible.builtin.import_tasks: tasks/backups.yml
+
+- name: Сервер приложений
+  hosts: web
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/web.yml
+
+- name: Первая физическая копия и проверка WAL
+  hosts: db
+  become: true
+  tasks:
+    - name: Проверить архивирование
+      ansible.builtin.command: runuser -u postgres -- pgbackrest --stanza=abonement check
+      changed_when: false
+      when: use_pgbackrest | bool
+    - name: Проверить наличие полной копии
+      ansible.builtin.command: runuser -u postgres -- pgbackrest --stanza=abonement --output=json info
+      when: use_pgbackrest | bool
+      register: backups
+      changed_when: false
+    - name: Создать начальную копию кластера
+      ansible.builtin.command: runuser -u postgres -- pgbackrest --stanza=abonement --type=full backup
+      when: use_pgbackrest | bool and (backups.stdout | from_json)[0].backup | length == 0
+    - name: Подтвердить создание зашифрованной копии на новой установке
+      ansible.builtin.command: runuser -u postgres -- /usr/bin/python3 /usr/local/bin/abonement-backup portable
+      args:
+        creates: /var/lib/pgsql/portable/abonement-*.dump.gpg
+    - name: Включить обработку запросов и ночной таймер
+      ansible.builtin.systemd_service:
+        name: "abonement-{{ item }}.timer"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop: [queue, nightly]

@@ -1,0 +1,9 @@
+---
+web_ip: "{{ groups['web'][0] }}"
+db_ip: "{{ groups['db'][0] }}"
+pg_bin: /usr/bin
+pg_data: /var/lib/pgsql/data
+app_dir: /opt/abonement
+private_dir: "{{ playbook_dir }}/private"
+keys: "{{ lookup('ansible.builtin.file', private_dir + '/secrets.json') | from_json }}"
+use_pgbackrest: false

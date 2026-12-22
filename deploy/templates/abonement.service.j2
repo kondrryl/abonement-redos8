@@ -1,0 +1,29 @@
+[Unit]
+Description=Abonement FastAPI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=abonement
+WorkingDirectory={{ app_dir }}
+EnvironmentFile=/etc/abonement/service.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart={{ app_dir }}/.venv/bin/python -m uvicorn library.production:factory --factory --host 127.0.0.1 --port 8000 --workers 2 --no-proxy-headers --no-access-log --no-server-header
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,130 @@
+---
+- name: Установить PostgreSQL из штатных репозиториев
+  ansible.builtin.command: "dnf -y install postgresql-server postgresql {{ 'pgbackrest' if use_pgbackrest | bool else '' }}"
+  register: pg_packages
+  environment:
+    LC_ALL: C
+  changed_when: "'Nothing to do' not in pg_packages.stdout"
+- name: Проверить версию до инициализации
+  ansible.builtin.command: "{{ pg_bin }}/postgres --version"
+  register: version
+  changed_when: false
+  failed_when: version.rc != 0 or ' 16.' not in version.stdout
+- ansible.builtin.stat:
+    path: "{{ pg_data }}/PG_VERSION"
+  register: cluster
+- ansible.builtin.stat:
+    path: "{{ pg_data }}/.abonement-managed"
+  register: managed
+- name: Защитить существующую базу от перезаписи
+  ansible.builtin.assert:
+    that: not cluster.stat.exists or managed.stat.exists
+    fail_msg: На узле уже есть сторонний кластер. Нужна чистая ВМ db.
+- name: Создать каталог данных на чистой ВМ
+  ansible.builtin.file:
+    path: "{{ pg_data }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: '0700'
+- name: Создать кластер под владельцем postgres
+  ansible.builtin.command:
+    cmd: "runuser -u postgres -- {{ pg_bin }}/initdb -D {{ pg_data }} --encoding=UTF8 --locale=C.UTF-8 --auth-local=peer --auth-host=scram-sha-256"
+    creates: "{{ pg_data }}/PG_VERSION"
+- ansible.builtin.copy:
+    content: "abonement-16"
+    dest: "{{ pg_data }}/.abonement-managed"
+    owner: postgres
+    mode: '0600'
+- name: Выпустить серверные файлы TLS в каталоге данных
+  ansible.builtin.copy:
+    src: "private/db.{{ item }}"
+    dest: "{{ pg_data }}/server.{{ item }}"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  loop: [crt, key]
+  no_log: true
+- name: Подготовить каталог конфигурации pgBackRest
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0750"
+  loop: [/var/lib/pgbackrest, /var/log/pgbackrest, /var/lib/pgsql/portable]
+- name: Системный каталог pgBackRest
+  ansible.builtin.file:
+    path: /etc/pgbackrest
+    state: directory
+    owner: root
+    group: postgres
+    mode: "0750"
+- name: Настроить зашифрованный репозиторий
+  when: use_pgbackrest | bool
+  ansible.builtin.template:
+    src: pgbackrest.conf.j2
+    dest: /etc/pgbackrest/pgbackrest.conf
+    owner: root
+    group: postgres
+    mode: "0640"
+  no_log: true
+- name: Установить правила аутентификации для выделенного кластера
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "{{ pg_data }}/pg_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+- name: Настроить TLS, архивирование и прослушивание интерфейса БД
+  ansible.builtin.blockinfile:
+    path: "{{ pg_data }}/postgresql.conf"
+    marker: "# {mark} ABONEMENT"
+    block: |
+      listen_addresses = '{{ db_ip }}'
+      port = 5432
+      password_encryption = 'scram-sha-256'
+      ssl = on
+      ssl_min_protocol_version = 'TLSv1.2'
+      ssl_cert_file = 'server.crt'
+      ssl_key_file = 'server.key'
+      archive_mode = {{ 'on' if use_pgbackrest | bool else 'off' }}
+      archive_command = '{{ "/usr/bin/pgbackrest --stanza=abonement archive-push %p" if use_pgbackrest | bool else "" }}' 
+      archive_timeout = '300s'
+      wal_level = replica
+      timezone = 'UTC'
+      log_statement = 'none'
+      log_parameter_max_length_on_error = 0
+- name: Восстановить штатную разметку SELinux
+  ansible.builtin.command: "restorecon -RF {{ pg_data }} /var/lib/pgbackrest /var/log/pgbackrest /etc/pgbackrest"
+  changed_when: false
+- name: Применить настройки PostgreSQL
+  ansible.builtin.systemd_service:
+    name: postgresql
+    state: restarted
+    enabled: true
+- name: Создать описание кластера в архиве
+  when: use_pgbackrest | bool
+  ansible.builtin.command: runuser -u postgres -- pgbackrest --stanza=abonement stanza-create
+  changed_when: false
+- name: Подготовить базу, прикладную роль и локальную роль тестирования
+  ansible.builtin.command:
+    cmd: "runuser -u postgres -- {{ pg_bin }}/psql -X -v ON_ERROR_STOP=1 -d postgres"
+    stdin: "{{ lookup('ansible.builtin.template','create.sql.j2') }}"
+  no_log: true
+- name: Применить схему и разрешения
+  ansible.builtin.command:
+    cmd: "runuser -u postgres -- {{ pg_bin }}/psql -X -1 -v ON_ERROR_STOP=1 -d abonement -f -"
+    stdin: "{{ lookup('ansible.builtin.file', item) }}"
+  loop: ["{{ playbook_dir }}/../library/schema.sql", "{{ playbook_dir }}/files/grants.sql"]
+  changed_when: false
+- name: Проверить отсутствие общего разрешения на 5432
+  ansible.builtin.command: "firewall-cmd --zone={{ firewall_zone }} --query-{{ item }}"
+  loop: ["port=5432/tcp", "service=postgresql"]
+  register: broad
+  changed_when: false
+  failed_when: broad.rc != 1
+- name: Разрешить доступ к БД только с адреса веб-узла
+  ansible.builtin.import_tasks: firewall.yml
+  vars:
+    fw_rule: '--add-rich-rule=rule family="ipv4" source address="{{ web_ip }}/32" port port="5432" protocol="tcp" accept'

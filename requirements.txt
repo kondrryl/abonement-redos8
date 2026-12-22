@@ -1,0 +1,7 @@
+# Локальный режим SQLite и HTTP-проверки. Для PostgreSQL см. pyproject.toml.
+fastapi>=0.162.1,<1
+uvicorn>=0.40,<1
+pydantic>=2.12,<3
+cryptography>=46,<52
+tzdata>=2025.2
+httpx>=0.28,<1

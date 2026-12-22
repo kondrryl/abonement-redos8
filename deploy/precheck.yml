@@ -1,0 +1,21 @@
+---
+- name: Проверить платформу и пакеты до установки
+  hosts: web:db
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - name: Убедиться, что управляющий узел совпадает с web
+      ansible.builtin.assert:
+        that: "hostvars[web_ip].ansible_connection == 'local' and hostvars[db_ip].ansible_connection | default('ssh') != 'local'"
+    - ansible.builtin.import_tasks: tasks/platform.yml
+    - name: Проверить доступность штатных пакетов
+      ansible.builtin.command: "dnf -q list --showduplicates {{ item }}"
+      loop: "{{ ['firewalld','chrony','python3-pip','gnupg2'] + (['nginx'] if inventory_hostname == web_ip else ['postgresql-server','postgresql']) + (['pgbackrest'] if use_pgbackrest | bool and inventory_hostname == db_ip else []) }}"
+      changed_when: false
+      register: rpms
+    - ansible.builtin.debug:
+        msg: "{{ rpms.results | map(attribute='stdout_lines') | list }}"
+    - name: Проверить наличие версии 16 в репозитории
+      ansible.builtin.assert:
+        that: "rpms.results | selectattr('item', 'equalto', 'postgresql-server') | map(attribute='stdout') | first is search(' +([0-9]+:)?16[.]')"
+      when: inventory_hostname == db_ip

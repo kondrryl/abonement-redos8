@@ -1,0 +1,19 @@
+---
+- name: Обновить ОС и штатное ядро без автоматической перезагрузки
+  hosts: web:db
+  serial: 1
+  any_errors_fatal: true
+  become: true
+  tasks:
+    - ansible.builtin.import_tasks: tasks/platform.yml
+    - name: Обновить установленное ПО
+      ansible.builtin.command: dnf -y --refresh upgrade
+      register: updated
+      environment:
+        LC_ALL: C
+      changed_when: "'Nothing to do' not in updated.stdout"
+    - ansible.builtin.shell: uname -r && rpm -q kernel-core && df -h /boot
+      register: kernel_info
+      changed_when: false
+    - ansible.builtin.debug:
+        var: kernel_info.stdout_lines

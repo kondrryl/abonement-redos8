@@ -1,0 +1,125 @@
+---
+- name: Установить Nginx из репозиториев РЕД ОС
+  ansible.builtin.command: dnf -y install nginx
+  environment:
+    LC_ALL: C
+  register: nginx_packages
+  changed_when: "'Nothing to do' not in nginx_packages.stdout"
+- name: Проверить разрешение проксирования
+  ansible.builtin.command: getsebool httpd_can_network_connect
+  changed_when: false
+  register: proxy_bool
+- name: Разрешить Nginx подключение к локальному процессу
+  ansible.builtin.command: setsebool -P httpd_can_network_connect on
+  when: "'--> on' not in proxy_bool.stdout"
+- name: Создать отдельную учётную запись службы
+  ansible.builtin.user:
+    name: abonement
+    system: true
+    create_home: false
+    home: /nonexistent
+    shell: /sbin/nologin
+- name: Подготовить каталоги приложения
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: ["{{ app_dir }}", /etc/nginx/abonement]
+- name: Передать файлы приложения
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../{{ item }}"
+    dest: "{{ app_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+    directory_mode: "0755"
+  loop: [requirements.txt, requirements-pg.txt, library/, tests/]
+- name: Создать отдельное окружение системным Python
+  ansible.builtin.shell: "umask 022 && /usr/bin/python3 -m venv {{ app_dir }}/.venv"
+  args:
+    creates: "{{ app_dir }}/.venv/bin/python"
+- name: Установить зависимости проекта
+  ansible.builtin.shell: "umask 022 && {{ app_dir }}/.venv/bin/python -m pip install -r requirements-pg.txt"
+  args:
+    chdir: "{{ app_dir }}"
+  register: install_python
+  changed_when: "'Successfully installed' in install_python.stdout"
+- name: Проверить целостность окружения
+  ansible.builtin.command: "{{ app_dir }}/.venv/bin/python -m pip check"
+  changed_when: false
+- name: Проверить код на веб-узле до публикации
+  ansible.builtin.command: "runuser -u abonement -- {{ app_dir }}/.venv/bin/python -B -m library check"
+  args:
+    chdir: "{{ app_dir }}"
+  changed_when: false
+- name: Файл окружения читает только systemd от root
+  ansible.builtin.template:
+    src: app.env.j2
+    dest: /etc/abonement/service.env
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+- name: Однократно заполнить пустую базу под правами приложения
+  ansible.builtin.command:
+    cmd: >-
+      systemd-run --quiet --collect --wait --pipe -p User=abonement
+      -p WorkingDirectory={{ app_dir }} -p EnvironmentFile=/etc/abonement/service.env
+      {{ app_dir }}/.venv/bin/python -B -m library.production
+    stdin: "{{ {'credentials': lookup('ansible.builtin.file', private_dir + '/users.json') | from_json, 'demo': sample_data | bool} | to_json }}"
+  register: seeded
+  changed_when: "'initialized' in seeded.stdout"
+  no_log: true
+- name: Установить службу Uvicorn
+  ansible.builtin.template:
+    src: abonement.service.j2
+    dest: /etc/systemd/system/abonement.service
+    mode: "0644"
+- name: Запустить приложение
+  ansible.builtin.systemd_service:
+    name: abonement.service
+    enabled: true
+    daemon_reload: true
+    state: restarted
+- name: Передать сертификат, закрытый ключ и открытый сертификат УЦ
+  ansible.builtin.copy:
+    src: "private/{{ item }}"
+    dest: "/etc/nginx/abonement/{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop: [web.crt, web.key, ca.crt]
+  no_log: true
+- name: Настроить две точки входа на выделенной ВМ
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    backup: true
+    validate: /usr/sbin/nginx -t -c %s
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+- name: Восстановить контексты файлов
+  ansible.builtin.command: restorecon -RF /etc/nginx /etc/abonement
+  changed_when: false
+- name: Применить настройки Nginx
+  ansible.builtin.systemd_service:
+    name: nginx
+    state: restarted
+    enabled: true
+- name: Открыть HTTPS
+  ansible.builtin.import_tasks: firewall.yml
+  vars:
+    fw_rule: --add-service=https
+- name: Проверить доступность приложения через TLS и состояние соединения с БД
+  ansible.builtin.command: >-
+    curl -fsS --noproxy '*' --cacert /etc/abonement/ca.crt
+    --resolve {{ public_dns }}:443:127.0.0.1 https://{{ public_dns }}/health
+  register: health
+  retries: 12
+  delay: 2
+  until: health.rc == 0 and (health.stdout | from_json).status == 'ok'
+  changed_when: false

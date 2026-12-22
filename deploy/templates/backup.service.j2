@@ -1,0 +1,15 @@
+[Unit]
+Description=Abonement backup ({{ item }})
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Environment=AB_WAL={{ '1' if use_pgbackrest | default(false) | bool else '0' }}
+Type=oneshot
+User=postgres
+Group=postgres
+UMask=0077
+WorkingDirectory=/var/lib/pgsql
+ExecStart=/usr/bin/python3 /usr/local/bin/abonement-backup {{ item }}
+TimeoutStartSec=45min
+NoNewPrivileges=true

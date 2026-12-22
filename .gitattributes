@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.pdf binary
+*.jpeg binary
+*.png binary
+docs/trivy/*.txt -text

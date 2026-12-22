@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 360">
+<defs>
+<clipPath id="window"><path d="M112 275V149a138 138 0 0 1 276 0v126Z"/></clipPath>
+<pattern id="page" width="6" height="5" patternUnits="userSpaceOnUse"><path d="M0 4H6" stroke="#ab8662" stroke-width=".6"/></pattern>
+</defs>
+<g clip-path="url(#window)">
+<rect width="500" height="280" fill="#e8d9b4"/>
+<circle cx="306" cy="105" r="44" fill="#d86a4a"/>
+<path fill="#abbdaa" d="M90 210L194 109 268 183 382 120 448 244V300H90Z"/>
+<path fill="#709990" d="M80 130Q180 140 292 211L412 160V290H80Z"/>
+<g fill="none" stroke="#2b524e" stroke-width="2"><path d="M168 86l12 6 10-10M199 62l11 6 6-7"/></g>
+<path stroke="#173f3d" stroke-width="7" d="M239 0V279M100 154H402"/></g>
+<path fill="#163a37" d="M14 313Q203 295 483 313Q263 345 14 313"/>
+<g stroke="#143d3b" stroke-width="4" stroke-linejoin="round">
+<path fill="#cc6245" d="M79 272H297Q270 292 297 315H79Q50 297 79 272"/>
+<path fill="#f3e1bc" d="M86 279H289Q278 296 289 308H86Q66 292 86 279"/>
+<path fill="url(#page)" d="M86 279H289Q278 296 289 308H86Q66 292 86 279" stroke="none"/>
+<path fill="#d8a256" d="M90 230H263Q289 250 263 272H90Z"/>
+<path fill="#3c7770" d="M59 195H246Q227 211 246 230H59Q41 213 59 195"/>
+<path fill="#f3e1bc" d="M64 202H238V223H64Q51 214 64 202"/>
+<path fill="#f8ddad" d="M106 230H113V271H106ZM233 230H240V271H233Z"/>
+<path fill="#c15b44" d="M153 211H173V254L163 245 153 254Z"/>
+<path fill="#f0c07b" d="M316 254Q273 220 269 252Q265 285 319 289ZM313 261Q281 237 280 256Q282 272 319 276Z"/>
+<path fill="#f0c07b" d="M307 235L319 301Q322 319 401 312Q418 311 424 239Z"/>
+<ellipse cx="365" cy="238" rx="59" ry="11" fill="#ffebc5"/>
+<ellipse cx="365" cy="240" rx="46" ry="6" fill="#834c32"/>
+</g>
+<path d="M356 213c-30-24 23-26-1-49M381 216c-19-18 17-28 1-41" fill="none" stroke="#fef4d8" stroke-width="4" stroke-linecap="round"/>
+</svg>

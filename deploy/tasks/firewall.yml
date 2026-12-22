@@ -1,0 +1,11 @@
+---
+- name: Разрешить целевой трафик в постоянной и действующей политике
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd', '--zone=' + firewall_zone] + item + [fw_rule] }}"
+  loop:
+    - ["--permanent"]
+    - []
+  register: allowed
+  environment:
+    LC_ALL: C
+  changed_when: "'ALREADY_ENABLED' not in allowed.stderr"

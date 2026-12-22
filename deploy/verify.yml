@@ -1,0 +1,139 @@
+---
+- name: Проверить версии ПО и состояние ВМ
+  hosts: web:db
+  become: true
+  tasks:
+    - name: Проверить SELinux
+      ansible.builtin.command: getenforce
+      register: enforcing
+      changed_when: false
+      failed_when: enforcing.stdout != 'Enforcing' 
+    - name: Сохранить сведения об ОС и политике доступа
+      ansible.builtin.command: "{{ item }}"
+      register: sysinfo
+      loop:
+        - cat /etc/os-release
+        - uname -r
+        - getenforce
+        - firewall-cmd --get-active-zones
+        - "firewall-cmd --zone={{ firewall_zone }} --list-all"
+        - ss -lnt
+        - rpm -qa
+      changed_when: false
+    - name: Записать протокол на контроллере
+      ansible.builtin.copy:
+        content: "{{ sysinfo.results | map(attribute='stdout') | join('\n') }}\n"
+        dest: "{{ private_dir }}/os-{{ inventory_hostname }}.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Проверить приложение и фактические права в рабочей БД
+  hosts: web
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Проверить конфигурацию Nginx
+      ansible.builtin.command: nginx -t
+      changed_when: false
+    - name: Проверить службы
+      ansible.builtin.command: systemctl is-active nginx abonement
+      changed_when: false
+    - name: Получить сведения об окружении и проверить секретный заголовок прокси
+      ansible.builtin.command: "{{ item }}"
+      register: webchecks
+      changed_when: false
+      args:
+        chdir: "{{ app_dir }}"
+      loop:
+        - nginx -v
+        - "{{ app_dir }}/.venv/bin/python -V"
+        - "{{ app_dir }}/.venv/bin/python -m pip freeze"
+        - "runuser -u abonement -- {{ app_dir }}/.venv/bin/python -B -m library check"
+        - >-
+          systemd-run --quiet --collect --wait --pipe -p User=abonement
+          -p WorkingDirectory={{ app_dir }} -p EnvironmentFile=/etc/abonement/service.env
+          {{ app_dir }}/.venv/bin/python -B -m tests.production
+        - >-
+          curl -fsS --noproxy '*' --cacert /etc/abonement/ca.crt
+          --resolve {{ public_dns }}:443:127.0.0.1 https://{{ public_dns }}/health
+    - name: Убедиться, что прямой HTTP-запрос не проходит без Nginx
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8000/health
+        headers:
+          Host: "{{ public_dns }}"
+        use_proxy: false
+        status_code: 403
+      changed_when: false
+    - name: Сохранить результаты веб-узла
+      ansible.builtin.copy:
+        content: |
+          {% for r in webchecks.results %}
+          {{ r.stdout }}
+          {{ r.stderr }}
+          {% endfor %}
+        dest: "{{ private_dir }}/web-results.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Испытания на установленном сервере PostgreSQL
+  hosts: db
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Проверить службы и архивирование WAL
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - systemctl is-active postgresql abonement-queue.timer abonement-nightly.timer
+        - systemctl is-enabled postgresql
+        - "runuser -u postgres -- {{ pg_bin }}/psql -XAt -c 'SHOW server_version'"
+      register: dbinfo
+      changed_when: false
+    - name: Проверить физический архив при включённом pgBackRest
+      ansible.builtin.command: runuser -u postgres -- pgbackrest --stanza=abonement check
+      when: use_pgbackrest | bool
+      changed_when: false
+    - name: Отдельная локальная учётная запись без доступа к рабочей базе
+      ansible.builtin.user:
+        name: abtest
+        system: true
+        create_home: true
+        home: /var/lib/abtest
+        shell: /sbin/nologin
+    - name: Передать проверяемую версию
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../{{ item }}"
+        dest: "/var/lib/abtest/{{ item }}"
+        owner: abtest
+        mode: "0644"
+        directory_mode: "0755"
+      loop: [requirements.txt, requirements-pg.txt, library/, tests/]
+    - name: Подготовить независимое тестовое окружение
+      ansible.builtin.command: "runuser -u abtest -- {{ item }}"
+      args:
+        chdir: /var/lib/abtest
+      loop:
+        - /usr/bin/python3 -m venv .venv
+        - .venv/bin/python -m pip install -r requirements-pg.txt
+    - name: Прогнать сценарии через PostgreSQL, включая гонку выдачи
+      ansible.builtin.command: >-
+        runuser -u abtest -- env AB_TEST_DSN=postgresql+psycopg://abtest@/abonement_tests
+        /var/lib/abtest/.venv/bin/python -B -m library check
+      args:
+        chdir: /var/lib/abtest
+      register: integration
+      changed_when: false
+    - name: Сохранить фактический протокол PostgreSQL
+      ansible.builtin.copy:
+        content: |
+          {{ dbinfo.results | map(attribute='stdout') | join('\n') }}
+          {{ integration.stdout }}
+          {{ integration.stderr }}
+        dest: "{{ private_dir }}/postgres-results.txt"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+    - name: Итог интеграционной проверки
+      ansible.builtin.debug:
+        msg: "{{ integration.stderr_lines[-4:] }}"

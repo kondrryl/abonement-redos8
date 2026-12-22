@@ -1,0 +1,52 @@
+test_T01_catalog_privacy (test_flows.Flow.test_T01_catalog_privacy) ... ok
+test_T02_unique (test_flows.Flow.test_T02_unique) ... ok
+test_T03_issue (test_flows.Flow.test_T03_issue) ... ok
+test_T04_foreign_hold (test_flows.Flow.test_T04_foreign_hold) ... ok
+test_T05_own_hold (test_flows.Flow.test_T05_own_hold) ... ok
+test_T06_return_twice (test_flows.Flow.test_T06_return_twice) ... ok
+test_T07_expired_card (test_flows.Flow.test_T07_expired_card) ... ok
+test_T08_race (test_flows.Flow.test_T08_race) ... ok
+test_T09_retire_issued (test_flows.Flow.test_T09_retire_issued) ... ok
+test_T10_debts (test_flows.Flow.test_T10_debts) ... ok
+test_T11_expiry (test_flows.Flow.test_T11_expiry) ... ok
+test_T12_cancel_foreign (test_flows.Flow.test_T12_cancel_foreign) ... ok
+test_T13_reader_issue (test_flows.Flow.test_T13_reader_issue) ... ok
+test_T14_revoke (test_flows.Flow.test_T14_revoke) ... ok
+test_T15_csrf (test_flows.Flow.test_T15_csrf) ... ok
+test_T16_log_minimization (test_flows.Flow.test_T16_log_minimization) ... ok
+test_T17_sqlite_snapshot (test_flows.Flow.test_T17_sqlite_snapshot) ... ok
+test_T18_permissions (test_flows.Flow.test_T18_permissions) ... ok
+test_T19_rollback (test_flows.Flow.test_T19_rollback) ... ok
+test_T20_app_rate_window (test_flows.Flow.test_T20_app_rate_window) ... ok
+test_T21_admin_factor (test_flows.Flow.test_T21_admin_factor) ... ok
+test_account_rights_and_reset (test_flows.Flow.test_account_rights_and_reset) ... ok
+test_admin_lifecycle (test_flows.Flow.test_admin_lifecycle) ... ok
+test_assets_and_validation (test_flows.Flow.test_assets_and_validation) ... ok
+test_full_lifecycle (test_flows.Flow.test_full_lifecycle) ... ok
+test_history_at_midnight (test_flows.Flow.test_history_at_midnight) ... ok
+test_local_reopen_and_initialization (test_flows.Flow.test_local_reopen_and_initialization) ... ok
+test_pagination_and_duplicate_number (test_flows.Flow.test_pagination_and_duplicate_number) ... ok
+test_parallel_reservations (test_flows.Flow.test_parallel_reservations) ... ok
+test_secure_cookie_and_boundaries (test_flows.Flow.test_secure_cookie_and_boundaries) ... ok
+test_session_timeout_and_exit (test_flows.Flow.test_session_timeout_and_exit) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 8.240s
+
+OK
+
+test_client (deploy.test_materials.Certificates.test_client) ... ok
+test_inventory (deploy.test_materials.Certificates.test_inventory) ... ok
+test_rerun (deploy.test_materials.Certificates.test_rerun) ... ok
+test_servers (deploy.test_materials.Certificates.test_servers) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.513s
+
+OK
+
+OK: 3 роли, 9 представлений, формы и экранирование HTML
+OK: JS → ASGI, три роли, запросов 24
+
+OK: Python 19, YAML 10, Jinja 8, SVG, TOML, LF
+OK: PowerShell syntax

@@ -1,0 +1,15 @@
+[Unit]
+Description=Abonement backup schedule ({{ item }})
+
+[Timer]
+{% if item == 'nightly' %}
+OnCalendar=*-*-* 23:00:00 Europe/Moscow
+Persistent=true
+{% else %}
+OnBootSec=45s
+OnUnitInactiveSec=45s
+AccuracySec=5s
+{% endif %}
+
+[Install]
+WantedBy=timers.target
